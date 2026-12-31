@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Text;
 
@@ -26,7 +26,7 @@ namespace BrzClevoFanControlSetup
                 try
                 {
                     File.AppendAllText(FilePath,
-                        "==== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  BrzClevoFanControl Setup 1.8.0 [" + mode + "] ====\r\n",
+                        "==== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  BrzClevoFanControl Setup 1.8.1 [" + mode + "] ====\r\n",
                         new UTF8Encoding(false));
                 }
                 catch { }

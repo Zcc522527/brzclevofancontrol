@@ -1,7 +1,9 @@
 ﻿<#
-  BrzClevoFanControl 1.8.0 安装器构建脚本（源码树版）
-  前置: 先跑 scripts\build.ps1 得到 build\release\BrzClevoFanControl.exe（1.8.0.0）
-  流程: 清空并重建 installer\payload（13 件）-> dotnet build 安装器 -> dist\BrzClevoFanControl_Setup_1.8.0.exe
+  BrzClevoFanControl 1.8.1 安装器构建脚本（源码树版）
+  前置: 先跑 scripts\build.ps1 得到 build\release\BrzClevoFanControl.exe（1.8.1.0）
+  流程: 清空并重建 installer\payload（13 件）-> dotnet build 安装器 -> dist\BrzClevoFanControl_Setup_1.8.1.exe
+  原厂文件: src\ec\（驱动 7 件）与 installer\payload\EcWatchDog.exe、EcCurves.ini 随仓库提供，
+            无需已安装目录；-InstallDir 仅用于可选地从本机已安装目录取用这些原厂文件。
   注意: 交付版安装器 manifest 为 requireAdministrator；-NoElevTest 只用于自动化测试（asInvoker，产物名带 _noelev），
         切勿把测试版复制到发行目录/桌面。
 
@@ -31,6 +33,33 @@ if (-not (Test-Path $mainCfg)) { throw "缺少 $mainCfg" }
 $ec = Join-Path $repo "src\ec"
 $payload = Join-Path $repo "installer\payload"
 $drvOut = Join-Path $payload "drv"
+
+# 每次重建会清空 payload：先把仓库自带的 payload\EcWatchDog.exe / EcCurves.ini / README.md 暂存，
+# 这样在没有已安装目录（-InstallDir 不存在）的干净克隆里也能构建。
+$cache = Join-Path $env:TEMP "bfc-installer-cache"
+New-Item -ItemType Directory -Force -Path $cache | Out-Null
+function Find-Under([string]$base, [string]$rel) {
+  if (-not $base) { return $null }
+  try {
+    $p = [IO.Path]::Combine($base, $rel)
+    if (Test-Path -LiteralPath $p) { return $p }
+  } catch { }
+  return $null
+}
+$watchdog = Find-Under $InstallDir "EcWatchDog.exe"
+$curves = Find-Under $InstallDir "EcCurves.ini"
+if (-not $watchdog) {
+  $from = Find-Under $payload "EcWatchDog.exe"
+  if ($from) { Copy-Item -Force -LiteralPath $from (Join-Path $cache "EcWatchDog.exe"); $watchdog = Join-Path $cache "EcWatchDog.exe" }
+}
+if (-not $curves) {
+  $from = Find-Under $payload "EcCurves.ini"
+  if ($from) { Copy-Item -Force -LiteralPath $from (Join-Path $cache "EcCurves.ini"); $curves = Join-Path $cache "EcCurves.ini" }
+}
+$readmeTmp = Join-Path $cache "payload_README.md"
+$hadReadme = Test-Path (Join-Path $payload "README.md")
+if ($hadReadme) { Copy-Item -Force (Join-Path $payload "README.md") $readmeTmp }
+
 Write-Host "[1/4] 重建 payload"
 if (Test-Path $payload) { Remove-Item -Recurse -Force $payload }
 New-Item -ItemType Directory -Force -Path $drvOut | Out-Null
@@ -38,12 +67,10 @@ New-Item -ItemType Directory -Force -Path $drvOut | Out-Null
 Copy-Item -Force $mainExe (Join-Path $payload "BrzClevoFanControl.exe")
 Copy-Item -Force $mainCfg (Join-Path $payload "BrzClevoFanControl.exe.config")
 
-$watchdog = Join-Path $InstallDir "EcWatchDog.exe"
-$curves = Join-Path $InstallDir "EcCurves.ini"
-if (-not (Test-Path $watchdog)) { throw "缺少原版看门狗: $watchdog（用 -InstallDir 指向已安装目录）" }
-if (-not (Test-Path $curves)) { throw "缺少默认曲线: $curves" }
-Copy-Item -Force $watchdog (Join-Path $payload "EcWatchDog.exe")
-Copy-Item -Force $curves (Join-Path $payload "EcCurves.ini")
+if (-not $watchdog) { throw "缺少原版看门狗: $InstallDir\EcWatchDog.exe（用 -InstallDir 指向已安装目录，或保留仓库里的 installer\payload\EcWatchDog.exe）" }
+if (-not $curves) { throw "缺少默认曲线: $InstallDir\EcCurves.ini（用 -InstallDir 指向已安装目录，或保留仓库里的 installer\payload\EcCurves.ini）" }
+Copy-Item -Force -LiteralPath $watchdog (Join-Path $payload "EcWatchDog.exe")
+Copy-Item -Force -LiteralPath $curves (Join-Path $payload "EcCurves.ini")
 
 Copy-Item -Force (Join-Path $repo "installer\templates\AppSettings.ini") (Join-Path $payload "AppSettings.ini")
 Copy-Item -Force (Join-Path $repo "installer\templates\说明.txt") (Join-Path $payload "说明.txt")
@@ -59,6 +86,7 @@ if ($count -ne 13) { throw "payload 文件数应为 13，实际 $count" }
 $bad = Get-ChildItem -Recurse -File $payload | Where-Object { $_.Name -match '\.(pdb|log|tmp)$' -or $_.Name -eq 'debugLog.ini' }
 if ($bad) { throw ("payload 含不允许的文件: " + ($bad.Name -join ", ")) }
 Write-Host "  payload 13 件 OK"
+if ($hadReadme) { Copy-Item -Force $readmeTmp (Join-Path $payload "README.md") }   # 还原被清空的 payload\README.md
 
 Write-Host "[2/4] 生成图标"
 $b64Path = Join-Path $repo "assets\logo\app.ico.b64"
@@ -81,7 +109,7 @@ if ($NoElevTest) {
 } else {
   $dist = Join-Path $repo "dist"
   New-Item -ItemType Directory -Force -Path $dist | Out-Null
-  $final = Join-Path $dist "BrzClevoFanControl_Setup_1.8.0.exe"
+  $final = Join-Path $dist "BrzClevoFanControl_Setup_1.8.1.exe"
   Copy-Item -Force $built $final
 }
 Write-Host ("完成: {0}  ({1:N0} B)  SHA256 {2}" -f $final, (Get-Item $built).Length, (Get-FileHash -Algorithm SHA256 $built).Hash.ToLower())

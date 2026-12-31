@@ -22,6 +22,15 @@ namespace MyEcFanCtrl
                 return;
             }
 
+            // 1.8.1 诊断开关（默认关闭）：--fanlog 把每次真实写 EC 的占空比打到 %TEMP%\BrzClevoFanControl_fanlog.txt
+            if (args != null)
+            {
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if (string.Equals(args[i], "--fanlog", StringComparison.OrdinalIgnoreCase)) { frmMain.FanLogEnabled = true; break; }
+                }
+            }
+
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += OnThreadException;
             AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -158,7 +158,7 @@ namespace BrzClevoFanControlSetup
             header.Controls.Add(sub);
 
             Label ver = new Label();
-            ver.Text = "版本 1.8.0";
+            ver.Text = "版本 1.8.1";
             ver.Font = FSmall;
             ver.ForeColor = HeaderVer;
             ver.BackColor = HeaderBg;
@@ -539,7 +539,7 @@ namespace BrzClevoFanControlSetup
             sb.AppendLine("BrzClevoFanControl 已成功安装到：");
             sb.AppendLine(_dir);
             sb.AppendLine();
-            sb.AppendLine("· 主程序与看门狗：BrzClevoFanControl.exe（1.8.0）、EcWatchDog.exe");
+            sb.AppendLine("· 主程序与看门狗：BrzClevoFanControl.exe（1.8.1）、EcWatchDog.exe");
             sb.AppendLine("· 默认配置：AppSettings.ini、EcCurves.ini（已有配置未被覆盖）");
             sb.AppendLine("· 驱动包：" + Path.Combine(_dir, InstallEngine.DriverFolderName) + "（原厂 NTPort 驱动 7 件）");
             if (outcome.DesktopShortcut.Length > 0) sb.AppendLine("· 桌面快捷方式：已创建");

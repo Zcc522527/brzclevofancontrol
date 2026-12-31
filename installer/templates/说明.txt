@@ -1,7 +1,7 @@
-BrzClevoFanControl 1.8.0 使用说明
+﻿BrzClevoFanControl 1.8.1 使用说明
 
 一、安装
-运行 BrzClevoFanControl_Setup_1.8.0.exe，按提示完成安装（默认安装到 C:\MyEcFanCtrl）。
+运行 BrzClevoFanControl_Setup_1.8.1.exe，按提示完成安装（默认安装到 C:\MyEcFanCtrl）。
 安装包已内置 EC 驱动组件，若系统未安装 zntport 驱动服务，安装程序会自动引导安装。
 若提示“检测到 BrzClevoFanControl 正在运行”，请先到系统托盘右键退出程序后再安装。
 

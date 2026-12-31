@@ -1,26 +1,17 @@
 # 构建产物
 build/
 dist/
+testbuild/
 src/bin/
 src/obj/
 installer/bin/
 installer/obj/
 
-# 第三方原厂二进制（不随仓库分发，见 src/ec/README.md）
-src/ec/*
-!src/ec/README.md
-installer/payload/*
-!installer/payload/README.md
-
-# 由 assets/logo/app.ico.b64 解码生成的图标
+# 由 assets/logo/app.ico.b64 解码生成的图标（scripts/build.ps1 会重新生成）
 src/app.ico
 installer/app.ico
 
 # 运行期/调试文件
-*.exe
-*.dll
-*.sys
-*.ico
 *.pdb
 *.log
 debugLog.ini

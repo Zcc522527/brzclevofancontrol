@@ -51,6 +51,7 @@ namespace MyEcFanCtrl
         private int _rpmFastCnt;
         private readonly System.Diagnostics.Stopwatch _rpmSw = new System.Diagnostics.Stopwatch();
         private int _writeCacheCpu = -1, _writeCacheGpu = -1;
+        private long _lastForceCpuMs = -1, _lastForceGpuMs = -1;   // 1.8.1：该风扇上次写 EC 的时间戳（每 5s 强制重写用）
         private int _autoMaxCntCpu, _autoMaxCntGpu;
         private bool _autoHoldCpu, _autoHoldGpu;
         private int _ignCntCpu, _ignCntGpu;
@@ -58,6 +59,11 @@ namespace MyEcFanCtrl
         private int _seenCpu = -1, _seenGpu = -1, _lowCntCpu, _lowCntGpu;   // 低侧毛刺保护用的"上次可信读数"
         private int _cpuTemp = -1, _gpuTemp = -1, _cpuPct, _gpuPct, _cpuRpm = -1, _gpuRpm = -1;   // 转速 -1 = 尚无有效读数（显示 —）
         private int _cpuTempEff = -1, _gpuTempEff = -1;                    // 每控制周期算一次的生效温度（含毛刺保护）
+        // 1.8.1 占空比平滑器（每路一个）+ 实际写 EC 的最后一档输出（界面"目标"显示用）
+        private FanSmoother _cpuSmooth, _gpuSmooth;
+        private int _cpuOut = FanSmoother.MinDuty, _gpuOut = FanSmoother.MinDuty;
+        private readonly System.Diagnostics.Stopwatch _ctlSw = new System.Diagnostics.Stopwatch();
+        private long _lastCtlMs = -1;                                      // 上一控制步的耗时戳（算实际 dt）
         private DateTime _emergencyUntil = DateTime.MinValue;   // 墙钟截止（不用 Timer tick 计数，避免 Timer 抖动把 60s 拖成 90s）
         private FanMode _emergencyPrev = FanMode.Balanced;
         private bool _wdtRunning;
@@ -155,6 +161,11 @@ namespace MyEcFanCtrl
             _mode = (_cfg.StartPreset == FanMode.Custom) ? FanMode.Custom : _cfg.StartPreset;
             if (_mode == FanMode.Max) _mode = FanMode.Balanced;
             LoadActiveCurves();
+            // 1.8.1：平滑器按当前曲线求值（闭包读 _cpuT/_cpuP/_gpuT/_gpuP，切换模式后自动跟新曲线）
+            _cpuSmooth = new FanSmoother(delegate(int t) { return PresetCurves.Duty(_cpuT, _cpuP, t); });
+            _gpuSmooth = new FanSmoother(delegate(int t) { return PresetCurves.Duty(_gpuT, _gpuP, t); });
+            _cpuOut = _cpuSmooth.Output;
+            _gpuOut = _gpuSmooth.Output;
         }
 
         private void LoadActiveCurves()
@@ -1418,6 +1429,8 @@ namespace MyEcFanCtrl
                 _ec.SetFanSpeed(2, 100);
                 _writeCacheCpu = 100; _writeCacheGpu = 100;
             }
+            // 1.8.1：进模式即把平滑器对齐到当前真实温度（不慢爬），缓存已清空保证下一次写 EC 必发
+            ResetSmoothers();
         }
 
         private void ApplyFans()
@@ -1436,8 +1449,38 @@ namespace MyEcFanCtrl
             }
             int ct = _cpuTempEff < 0 ? _cpuTemp : _cpuTempEff;
             int gt = _gpuTempEff < 0 ? _gpuTemp : _gpuTempEff;
-            WriteDuty(1, PresetCurves.Duty(_cpuT, _cpuP, ct));
-            WriteDuty(2, PresetCurves.Duty(_gpuT, _gpuP, gt));
+            // 1.8.1：静音/均衡/性能/自定义走平滑器（AutoFollow、Max 满转、应急 60s 与高温逻辑均不经过这里）
+            double dt = NextControlDtSec();
+            _cpuOut = _cpuSmooth.Step(ct, dt);
+            _gpuOut = _gpuSmooth.Step(gt, dt);
+            WriteDuty(1, _cpuOut);
+            WriteDuty(2, _gpuOut);
+        }
+
+        /// <summary>1.8.1：距上一控制步的实际秒数（不按 Timer tick 计数，避免 EC 忙时 WaitOne 拉长周期导致限速漂移）。
+        /// 夹在 0.05–10s：异常密集回调不会放过量的步长，长时间卡顿后不会一次灌太多。</summary>
+        private double NextControlDtSec()
+        {
+            if (!_ctlSw.IsRunning) _ctlSw.Start();
+            long now = _ctlSw.ElapsedMilliseconds;
+            if (_lastCtlMs < 0) { _lastCtlMs = now; return ControlIntervalMs / 1000.0; }
+            double dt = (now - _lastCtlMs) / 1000.0;
+            _lastCtlMs = now;
+            if (dt < 0.05) return 0.05;
+            if (dt > 10.0) return 10.0;
+            return dt;
+        }
+
+        /// <summary>1.8.1：平滑器瞬时对齐当前真实温度（切换模式/保存曲线后立刻按新曲线生效，不从旧档位慢爬）。</summary>
+        private void ResetSmoothers()
+        {
+            _lastCtlMs = -1;
+            int ct = _cpuTempEff >= 0 ? _cpuTempEff : _cpuTemp;
+            int gt = _gpuTempEff >= 0 ? _gpuTempEff : _gpuTemp;
+            _cpuSmooth.Reset(ct);
+            _gpuSmooth.Reset(gt);
+            _cpuOut = _cpuSmooth.Output;
+            _gpuOut = _gpuSmooth.Output;
         }
 
         /// <summary>Auto 模式：EC 自己调；EC 顶到 100% 时跟住（原程序行为），回落后交还 EC。</summary>
@@ -1468,9 +1511,38 @@ namespace MyEcFanCtrl
             if (pct < PresetCurves.MinDuty) pct = PresetCurves.MinDuty;
             if (pct > 100) pct = 100;
             int cache = (fan == 1) ? _writeCacheCpu : _writeCacheGpu;
-            if (cache == pct && (_tick % 50) != 0) return;   // 每 5 秒强制重写一次
+            // 每 5 秒强制重写一次（1.8.1 改为按实际时间算：原来的 (_tick % 50)==0 因控制步的 _tick 恒为 5k+1 而永不成立）
+            if (!_ctlSw.IsRunning) _ctlSw.Start();
+            long nowMs = _ctlSw.ElapsedMilliseconds;
+            long lastForce = (fan == 1) ? _lastForceCpuMs : _lastForceGpuMs;
+            bool force = lastForce < 0 || (nowMs - lastForce) >= 5000;
+            if (cache == pct && !force) return;
             _ec.SetFanSpeed(fan, pct);
-            if (fan == 1) _writeCacheCpu = pct; else _writeCacheGpu = pct;
+            if (fan == 1) { _writeCacheCpu = pct; _lastForceCpuMs = nowMs; }
+            else { _writeCacheGpu = pct; _lastForceGpuMs = nowMs; }
+            // 1.8.1 诊断开关（--fanlog，默认关闭）：只记录真实发出的写 EC 事件
+            if (FanLogEnabled)
+                FanLog(DateTime.Now.ToString("HH:mm:ss.fff") + " write fan=" + fan + " pct=" + pct +
+                       " kind=" + (cache == pct ? "force5s" : "change") +
+                       " mode=" + (int)_mode + " temp=" + (fan == 1 ? _cpuTempEff : _gpuTempEff));
+        }
+
+        // 1.8.1：--fanlog 才打开的写入流水（默认关闭，正式运行不产生任何文件）
+        internal static bool FanLogEnabled;
+        private static StreamWriter _fanLog;
+
+        private static void FanLog(string line)
+        {
+            try
+            {
+                if (_fanLog == null)
+                {
+                    string p = Path.Combine(Path.GetTempPath(), "BrzClevoFanControl_fanlog.txt");
+                    _fanLog = new StreamWriter(p, false) { AutoFlush = true };
+                }
+                _fanLog.WriteLine(line);
+            }
+            catch { }
         }
 
         /// <summary>每控制周期调用一次的温度毛刺保护：低侧（EC 偶发读 0）+ 高侧（忽略异常高温开关）。</summary>
@@ -1632,10 +1704,9 @@ namespace MyEcFanCtrl
                 else if (_mode == FanMode.Auto) card.TargetText = "目标 由 EC 决定（当前 " + pct + "%）";
                 else
                 {
-                    ushort[] t = isCpu ? _cpuT : _gpuT;
-                    ushort[] p = isCpu ? _cpuP : _gpuP;
-                    int tgt = PresetCurves.Duty(t, p, temp);
-                    card.TargetText = PresetCurves.IsFloored(t, p, temp)
+                    // 1.8.1：显示平滑后的当前输出（与真正写进 EC 的值一致，不再用瞬时温度跳字）
+                    int tgt = isCpu ? _cpuOut : _gpuOut;
+                    card.TargetText = tgt <= PresetCurves.MinDuty
                         ? ("目标 " + tgt + "%（已按最低 30% 执行）")
                         : ("目标 " + tgt + "%");
                 }
@@ -1795,6 +1866,7 @@ namespace MyEcFanCtrl
                 SetMode(newStart, "默认模式已改为「" + ModeText(newStart) + "」并已生效");
             }
             if (_mode == FanMode.Custom) LoadActiveCurves();
+            ResetSmoothers();   // 1.8.1：曲线改值保存后按新曲线瞬时对齐，不慢爬
         }
 
         private void OnApplyCurvesClick(object sender, EventArgs e)
