@@ -1,0 +1,144 @@
+<p align="center">
+  <img src="assets/logo/logo.svg" width="112" alt="BrzClevoFanControl Logo">
+</p>
+
+<h1 align="center">BrzClevoFanControl</h1>
+
+<p align="center">面向蓝天（Clevo）模具笔记本的 EC 风扇控制工具 · Windows 桌面托盘程序 · 单 exe 内嵌 EC 驱动</p>
+
+---
+
+## 简介
+
+**BrzClevoFanControl** 是基于原作者 **Brz** 的 Clevo/蓝天模具风扇控制程序（原版 1.5.11.20456）进行适配与重构的版本，面向 **Clevo W65KJ1_KK1**（BIOS 1.07.15）等蓝天模具笔记本，运行在 Windows 10/11 x64 + .NET Framework 4.6.2。
+
+本版在保留原有 EC 控制能力与看门狗机制的基础上，完成了以下改造：
+
+- **去广告、去外链**：移除原版设置页的推广横幅（商品图 + 消毒机文案 + 淘宝链接）与作者联系方式区块，程序内无任何联网代码、外链、二维码或邮箱。
+- **界面重做**：浅色商务风工具盘（灰阶 + 单一主色蓝 `#1A63D9` + 告警红 `#B42318`），新品牌 Logo（深海军蓝 `#0E2A52` + 白色五叶涡轮），560×660 可缩放窗口，「监控 / 设置」两页，大字号温度卡、自绘温度曲线、统一状态条。
+- **五档风扇模式**：`静音｜均衡｜性能｜自定义｜自动`。前三档为内置曲线（首点 35℃、末点 100%），写 EC 时统一做 **30% 最低占空比保护**，≥90℃ 自动 100%；「自定义」沿用 `EcCurves.ini` 曲线；「自动」交回 EC 固件控制；高级页提供「应急满转（Max）」，60 秒后自动恢复。
+- **内嵌 EC 驱动**：exe 内置 `ClevoEcInfo.dll`、`Ntport.dll`、驱动安装器（`NTPortDrvSetup.exe` / `ZNTPORT.SYS` 等）共 8 个原厂文件；启动时自动释放到程序目录（哈希一致则跳过；目录不可写或文件被占用则回退 `%LOCALAPPDATA%\BrzClevoFanControl\ec`）并设置 DLL 搜索路径；检测到 `zntport` 驱动服务缺失时，监控页错误卡片提供「安装内置驱动」一键引导。
+- **更低占用**：转速仅在窗口可见且停留在监控页时读取（名义 2 秒一次，遇原厂 DLL 忙等自动退避，最长 8 秒）；托盘/设置页不读转速、不重绘。托盘隐藏时 CPU 约 0.1–0.3%（单核），内存约 35–39 MB。
+- **健壮性**：从托盘退出时把风扇交回 EC 自动控制；未处理异常兜底先回 Auto 再退 100%；写配置失败回读校验、保存失败可点「重试」；转速异常尖峰（<0 或 >6000）过滤；原版 `EcWatchDog.exe` 看门狗双向拉起。
+- **带驱动的安装程序**：`BrzClevoFanControl_Setup_1.8.0.exe`（商务风向导、管理员权限、可选目录、快捷方式、驱动检测引导安装、静默参数）。
+
+> 说明：本仓库仅包含源代码、脚本、图标资产与文档；**原厂驱动文件与原版 `EcWatchDog.exe` 涉及第三方版权，不随仓库分发**，构建前请按 [THIRD-PARTY.md](THIRD-PARTY.md) 从本机合法持有的安装目录复制（脚本已自动化）。
+
+## 界面与操作
+
+- **托盘**：关闭窗口仅最小化到托盘；双击托盘图标显示界面；右键菜单「显示界面 / 退出程序」。**退出程序会先把风扇交回 EC 自动模式**，请勿用任务管理器强杀主程序。
+- **监控页**：CPU/GPU 温度、功率百分比、转速、目标功率；五档模式段；温度/功率曲线（阴影表示功率，可暂停刷新/清空）；底部状态条显示 `EC 正常 · 固件 07.09`、`看门狗 运行中`。
+- **设置 → 常用**：默认模式（静音/均衡/性能/自定义/自动）、显示转速（默认开启）、开机自启（需管理员）、运行看门狗、启动最小化到托盘等。
+- **设置 → 高级**：自定义曲线编辑（温度 35–100℃、功率 30–100%）、应急满转、关机/注销时的 EC 动作（建议 Auto）、刷新间隔等。
+- **设置 → 关于**：版本、署名与简要使用提示（无外链/邮箱/二维码）。
+
+## 目录结构
+
+```
+.
+├─ README.md
+├─ THIRD-PARTY.md            第三方文件清单、SHA256 与版权说明（原厂文件不随仓库分发）
+├─ assets/logo/              新 Logo 资产：logo.svg（矢量源）、app.ico.b64（图标 Base64 文本，构建脚本解码）、NOTES.md（设计令牌/几何/校验记录）
+├─ scripts/
+│  ├─ build.ps1              一键构建主程序（解码图标 + 复制原厂文件 + dotnet build）
+│  └─ build-installer.ps1    构建安装程序（组装 13 件 payload + dotnet build）
+├─ src/                      主程序源码（.NET Framework 4.6.2 / x86 / WinForms）
+│  ├─ frmMain.cs             主窗体、五档模式、曲线、设置、托盘、状态条、EC 控制循环
+│  ├─ EcDriverBootstrap.cs   内嵌 EC 驱动释放/加载准备/服务检测/一键安装
+│  ├─ ClevoEcInfo.cs         原厂 ClevoEcInfo.dll 的 P/Invoke 封装
+│  ├─ PresetCurves.cs        静音/均衡/性能预设曲线、30% 地板、校验
+│  ├─ SettingsStore.cs       AppSettings.ini / EcCurves.ini 读写与回读校验
+│  ├─ Theme.cs / Controls.cs / ECChartPanel.cs   设计令牌、控件、自绘曲线图
+│  ├─ Program.cs             入口、单实例、异常兜底、--ecdiag 诊断开关
+│  ├─ ec/README.md           构建前需放入的原厂文件说明
+│  └─ Properties/AssemblyInfo.cs
+└─ installer/                安装程序源码（Wizard 窗体 + 安装引擎 + payload 模板）
+   ├─ SetupForm.cs / InstallEngine.cs / SetupOptions.cs / SetupLog.cs
+   ├─ app.manifest           requireAdministrator；app.noelev.manifest 仅供自动化测试
+   └─ payload/README.md     安装包内 13 件 payload 清单（原厂二进制不随仓库分发）
+```
+
+## 构建
+
+### 环境要求
+
+- Windows 10/11 x64
+- .NET SDK 8（用于编译 `net462`，需还原 `Microsoft.NETFramework.ReferenceAssemblies` 包；无 Visual Studio 亦可）
+- PowerShell 5.1（Windows 自带）
+- 一个已安装 1.5.x/1.7.x/1.8.x 原版/旧版的目录（默认 `C:\MyEcFanCtrl`），其中含原厂 `ClevoEcInfo.dll`、`EcWatchDog.exe`、`EcCurves.ini` 及驱动包（`驱动\` 或 `驱动程序_含说明\`）
+
+### 构建主程序
+
+```powershell
+# 仓库根目录执行；-InstallDir 指向你本机含原厂文件的安装目录，-Dotnet 指向 dotnet.exe
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -InstallDir "C:\MyEcFanCtrl" -Dotnet "dotnet"
+```
+
+脚本依次：解码 `assets/logo/app.ico.b64` → `src\app.ico` / `installer\app.ico`；从安装目录复制原厂文件到 `src\ec\`（哈希与 THIRD-PARTY.md 登记值一致）；`dotnet build -c Release -o build\release`。产物为单 exe（内嵌图标 + 8 个 `ec.*` 资源），无附随托管 DLL。
+
+### 构建安装程序
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1 -InstallDir "C:\MyEcFanCtrl" -Dotnet "dotnet"
+```
+
+产物：`dist\BrzClevoFanControl_Setup_1.8.0.exe`。脚本会校验 payload 恰为 13 件且不含 `.pdb/.log/.tmp/debugLog.ini`。`-NoElevTest` 生成 `testbuild\..._noelev.exe`（asInvoker，仅自动化测试用，**切勿**当作发行版分发）。
+
+> 本仓库在作者本机用上述流程验证过可复现构建：主程序 `BrzClevoFanControl.exe` v1.8.0.0（710,144 字节，SHA256 `f320583f7a4b32c77cb5f1aa3abecd1ca149beee1bf109d1698f1543bf71fd60`）、安装程序 `BrzClevoFanControl_Setup_1.8.0.exe`（1,424,384 字节，SHA256 `6567a7e78b21c38821daaabb6101d8a260a05b9c698ab5ca34551cfb32c55447`）。
+
+## 安装程序
+
+`BrzClevoFanControl_Setup_1.8.0.exe` 为需要管理员权限（`requireAdministrator`）的向导式安装程序：
+
+- 默认安装目录 `C:\MyEcFanCtrl`（可浏览修改）。
+- 可选项：创建桌面快捷方式、创建开始菜单快捷方式、安装完成后启动程序。
+- 安装前检测 `BrzClevoFanControl` / `EcWatchDog` 是否在运行；若主程序在运行则提示**先从系统托盘右键退出**并中止（绝不强杀主程序，避免风扇停在固定占空比）。
+- 覆盖 `BrzClevoFanControl.exe` / `.config` / `EcWatchDog.exe`；`AppSettings.ini`、`EcCurves.ini`、`debugLog.ini` 已存在则保留，不存在则写入默认模板；把驱动 7 件释放到 `<安装目录>\驱动\` 供手动兜底；对安装目录授予 Users 修改权限，确保非管理员运行时可以保存设置。
+- 检测 `zntport` 驱动服务：未安装/未运行时自动引导运行原厂 `NTPortDrvSetup.exe`，完成后复检；仍失败则在完成页提示手动运行 `<安装目录>\驱动\NTPortDrvSetup.exe`。
+- 启动主程序时避免继承管理员令牌（优先经 `explorer.exe` 以普通用户身份启动，失败回退直接启动并记录日志）。
+- 静默安装参数（便于批量分发/测试）：
+
+| 参数 | 说明 |
+|---|---|
+| `/S` | 静默安装，无界面；退出码 `0` 成功、`2` 检测到程序正在运行、`3` 失败 |
+| `/Dir=<路径>` | 指定安装目录（默认 `C:\MyEcFanCtrl`） |
+| `/NoShortcuts` | 不创建桌面与开始菜单快捷方式 |
+| `/NoLaunch` | 安装完成后不启动程序 |
+| `/NoDriver` | 跳过驱动检测/安装引导 |
+| `/Launch` | 与 `/S` 合用，静默安装完成后启动程序 |
+
+安装日志：`%TEMP%\BrzClevoFanControl_Setup.log`（记录每步结果与文件 SHA256）。卸载：先从托盘退出程序，删除安装目录及桌面/开始菜单快捷方式即可（本版未附带卸载器）。
+
+## 配置说明
+
+- `AppSettings.ini`：程序设置与窗口位置。关键键：`startPreset`（0 静音 / 1 均衡 / 2 性能 / 3 自定义 / 4 自动，缺省 1）、`LogoutMode`（`auto` 自动 / `fix` 固定值）、`cbShowRPM`、`cbrefreshMs`/`RefreshMs`、`OnlyWhenVisible`、`WinX/WinY/WinW/WinH` 等；旧键（`gbxStartMode`、`gbxLogoutMode` 等）按旧语义保留以兼容回滚。
+- `EcCurves.ini`：用户自定义曲线（`CPU_Temp/CPU_Fan_Power`、`GPU_Temp/GPU_Fan_Power` 各 7 点）。切换「静音/均衡/性能/自动」不会改写该文件；≥90℃ 自动按 100% 输出。
+
+## 版本历史
+
+| 版本 | 主要变化 |
+|---|---|
+| 1.5.11.20456 | 原作者 Brz 原版（本仓库的改造基线） |
+| 1.6.0 | 去广告/去外链、界面按商务风重做、五档模式 + 30% 地板、应急满转、低占用重构 |
+| 1.6.5–1.6.7 | 修复退出不交回 EC（P0）、保存失败重试、写配置回读校验、转速节流与自适应退避、转速尖峰过滤 |
+| 1.7.0 | EC 驱动内嵌进单 exe（8 个原厂文件），启动自动释放/回退加载，驱动缺失一键安装 |
+| 1.7.1 | `InitIo=false` 正确进入错误卡片；释放校验与回退逻辑加固 |
+| 1.8.0 | 新商务风 Logo、程序名统一为 **BrzClevoFanControl**、带驱动的向导式安装程序（静默参数）、源码开源 |
+
+## 已知限制与未验证项
+
+- 安装程序的 UAC 提权流程（`requireAdministrator`）在开发环境中无法自动点击确认，功能以同源码的 `asInvoker` 测试版实测 + 交付版 manifest 核对；用户双击交付版会正常出现 UAC 提示。
+- 「驱动服务缺失 → 自动引导安装 NTPortDrvSetup.exe」仅做只读检测与代码走查，未在真机卸载驱动验证（避免影响正在使用的风扇控制）。
+- 高 DPI（125%/150%）、10 分钟以上长稳、真实关机/注销路径、开机自启写注册表（需管理员）等未纳入自动化验证。
+- 本工具直接读写 EC 寄存器控制风扇，**仅适用于兼容的 Clevo/蓝天模具机型**；在其它机型上使用可能无效或造成散热风险，请自行确认。
+
+## 第三方与许可
+
+- 原版程序及「原作者 Brz」署名归原作者所有；本仓库是对原版 1.5.11 的适配改造，保留原作者署名，不含原版的推广内容与联系方式。
+- `ClevoEcInfo.dll`、NTPort 驱动包、原版 `EcWatchDog.exe` 等第三方文件的版权归各自权利人，**不随本仓库分发**，清单与 SHA256 见 [THIRD-PARTY.md](THIRD-PARTY.md)。
+- 本仓库内自有源码、脚本、图标资产按「自由软件、原样提供、不附带任何担保」发布；使用本程序造成的任何直接或间接损失由使用者自行承担。
+
+## 致谢
+
+- 原作者 **Brz**：原版 BrzClevoFanControl 的 EC 控制、看门狗与界面基础。
+- 本机适配版：界面重构、驱动内嵌、安装程序与开源整理。
