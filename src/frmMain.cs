@@ -54,9 +54,11 @@ namespace MyEcFanCtrl
         private long _lastForceCpuMs = -1, _lastForceGpuMs = -1;   // 1.8.1：该风扇上次写 EC 的时间戳（每 5s 强制重写用）
         private int _autoMaxCntCpu, _autoMaxCntGpu;
         private bool _autoHoldCpu, _autoHoldGpu;
-        private int _ignCntCpu, _ignCntGpu;
-        private int _lastValidCpu = 80, _lastValidGpu = 80;
-        private int _seenCpu = -1, _seenGpu = -1, _lowCntCpu, _lowCntGpu;   // 低侧毛刺保护用的"上次可信读数"
+        // 1.8.2 温度跳变确认器（每路一个）：替代 1.8.1 的 _seen/_lowCnt/_ignCnt/_lastValid 四个散变量
+        private readonly TempSpikeGuard _cpuGuard = new TempSpikeGuard();
+        private readonly TempSpikeGuard _gpuGuard = new TempSpikeGuard();
+        private int _lastGoodTickCpu = -100000, _lastGoodTickGpu = -100000;   // 1.8.2：最后一次读到有效温度的 _tick
+        private const int StaleTempTicks = 2 * (ControlIntervalMs / TimerTickMs);   // 2 个控制步 ≈ 1s
         private int _cpuTemp = -1, _gpuTemp = -1, _cpuPct, _gpuPct, _cpuRpm = -1, _gpuRpm = -1;   // 转速 -1 = 尚无有效读数（显示 —）
         private int _cpuTempEff = -1, _gpuTempEff = -1;                    // 每控制周期算一次的生效温度（含毛刺保护）
         // 1.8.1 占空比平滑器（每路一个）+ 实际写 EC 的最后一档输出（界面"目标"显示用）
@@ -991,6 +993,7 @@ namespace MyEcFanCtrl
                 WriteLog("关机");
                 SaveAllQuiet();
                 _timer.Stop();
+                FanLogClose();
                 return;
             }
             if (!_exiting)
@@ -1004,6 +1007,7 @@ namespace MyEcFanCtrl
             WriteLog("用户退出");
             SaveAllQuiet();
             _timer.Stop();
+            FanLogClose();
         }
 
         private void HideToTray(bool userClosing)
@@ -1336,7 +1340,7 @@ namespace MyEcFanCtrl
             try
             {
                 acquired = Mux.WaitOne(1000);
-                if (!acquired) return;
+                if (!acquired) { MarkTempStale(); return; }   // 1.8.2：等锁超时 → 本步无新温度，标记陈旧
 
                 if (_tick - _wdtCheckTick >= 20)
                 {
@@ -1352,6 +1356,8 @@ namespace MyEcFanCtrl
                 _gpuPct = d2.FanDuty * 100 / 255;
                 _cpuTempEff = SanitizeTemp(_cpuTemp, true);
                 _gpuTempEff = SanitizeTemp(_gpuTemp, false);
+                if (_cpuTempEff >= 0) _lastGoodTickCpu = _tick;
+                if (_gpuTempEff >= 0) _lastGoodTickGpu = _tick;
 
                 if (_mode == FanMode.Max && _emergencyUntil != DateTime.MinValue && DateTime.UtcNow >= _emergencyUntil)
                 {
@@ -1400,6 +1406,7 @@ namespace MyEcFanCtrl
             catch (Exception ex)
             {
                 _ecErr = ex.Message;
+                MarkTempStale();   // 1.8.2：读失败 → 温度可能已陈旧，切模式时不能拿它瞬时对齐
                 _status.ShowMessage(StatusLevel.Danger, "读取 EC 失败：" + Shorten(ex.Message, 40), 4000, null);
             }
             finally
@@ -1414,10 +1421,10 @@ namespace MyEcFanCtrl
             _writeCacheCpu = _writeCacheGpu = -1;
             _autoMaxCntCpu = _autoMaxCntGpu = 0;
             _autoHoldCpu = _autoHoldGpu = false;
-            _ignCntCpu = _ignCntGpu = 0;
-            _lastValidCpu = _lastValidGpu = 80;
-            _seenCpu = _seenGpu = -1;
-            _lowCntCpu = _lowCntGpu = 0;
+            // 1.8.2：只清跳变确认器的挂起计数，不动它的可信参考温度（1.8.1 会把它重置成 80 / _seen=-1，
+            //        导致低侧保护在切模式后失效、或把垃圾读数当成参考）
+            _cpuGuard.ResetPending();
+            _gpuGuard.ResetPending();
             if (_mode == FanMode.Auto)
             {
                 _ec.SetFanAuto(1);
@@ -1458,7 +1465,7 @@ namespace MyEcFanCtrl
         }
 
         /// <summary>1.8.1：距上一控制步的实际秒数（不按 Timer tick 计数，避免 EC 忙时 WaitOne 拉长周期导致限速漂移）。
-        /// 夹在 0.05–10s：异常密集回调不会放过量的步长，长时间卡顿后不会一次灌太多。</summary>
+        /// 夹在 0.05–2s（1.8.2 把上限从 10s 压到 2s：异常/卡顿恢复后单步最多 +16pp，不会一次灌 60pp）。</summary>
         private double NextControlDtSec()
         {
             if (!_ctlSw.IsRunning) _ctlSw.Start();
@@ -1467,18 +1474,27 @@ namespace MyEcFanCtrl
             double dt = (now - _lastCtlMs) / 1000.0;
             _lastCtlMs = now;
             if (dt < 0.05) return 0.05;
-            if (dt > 10.0) return 10.0;
+            if (dt > 2.0) return 2.0;
             return dt;
         }
 
-        /// <summary>1.8.1：平滑器瞬时对齐当前真实温度（切换模式/保存曲线后立刻按新曲线生效，不从旧档位慢爬）。</summary>
+        /// <summary>1.8.2：本步没读到新温度（等锁超时 / 读 EC 抛异常）→ 标记陈旧，下次进模式改挂起对齐。</summary>
+        private void MarkTempStale()
+        {
+            _lastGoodTickCpu = -100000;
+            _lastGoodTickGpu = -100000;
+        }
+
+        /// <summary>1.8.1：平滑器瞬时对齐当前真实温度（切换模式/保存曲线后立刻按新曲线生效，不从旧档位慢爬）。
+        /// 1.8.2：温度已陈旧（距上次有效读数 >2 个控制步 ≈1s，或压根没读到）时不再拿旧值对齐，
+        ///        改为挂起，等下一个有效读数瞬时对齐。</summary>
         private void ResetSmoothers()
         {
             _lastCtlMs = -1;
-            int ct = _cpuTempEff >= 0 ? _cpuTempEff : _cpuTemp;
-            int gt = _gpuTempEff >= 0 ? _gpuTempEff : _gpuTemp;
-            _cpuSmooth.Reset(ct);
-            _gpuSmooth.Reset(gt);
+            bool cpuFresh = _cpuTempEff >= 0 && _tick - _lastGoodTickCpu <= StaleTempTicks;
+            bool gpuFresh = _gpuTempEff >= 0 && _tick - _lastGoodTickGpu <= StaleTempTicks;
+            if (cpuFresh) _cpuSmooth.Reset(_cpuTempEff); else _cpuSmooth.ResetPending();
+            if (gpuFresh) _gpuSmooth.Reset(_gpuTempEff); else _gpuSmooth.ResetPending();
             _cpuOut = _cpuSmooth.Output;
             _gpuOut = _gpuSmooth.Output;
         }
@@ -1527,22 +1543,41 @@ namespace MyEcFanCtrl
                        " mode=" + (int)_mode + " temp=" + (fan == 1 ? _cpuTempEff : _gpuTempEff));
         }
 
-        // 1.8.1：--fanlog 才打开的写入流水（默认关闭，正式运行不产生任何文件）
+        // 1.8.2：--fanlog 才打开的写入流水（默认关闭，正式运行不产生任何文件；文件超 2MB 自动截断重开）
         internal static bool FanLogEnabled;
         private static StreamWriter _fanLog;
+        private const long FanLogMaxBytes = 2L * 1024 * 1024;
+        private static long _fanLogBytes;
 
         private static void FanLog(string line)
         {
             try
             {
+                if (_fanLog != null && _fanLogBytes >= FanLogMaxBytes)
+                {
+                    // 诊断用途：超上限直接截断重开，保留最新窗口（不无限增长）
+                    try { _fanLog.Flush(); _fanLog.Close(); } catch { }
+                    _fanLog = null;
+                    _fanLogBytes = 0;
+                }
                 if (_fanLog == null)
                 {
                     string p = Path.Combine(Path.GetTempPath(), "BrzClevoFanControl_fanlog.txt");
                     _fanLog = new StreamWriter(p, false) { AutoFlush = true };
+                    _fanLogBytes = 0;
                 }
                 _fanLog.WriteLine(line);
+                _fanLogBytes += line.Length + 2;   // 行内容纯 ASCII，字节数 ≈ 字符数 + CRLF
             }
             catch { }
+        }
+
+        /// <summary>退出时收尾诊断日志（--fanlog 未开启时无操作）。</summary>
+        private static void FanLogClose()
+        {
+            try { if (_fanLog != null) { _fanLog.Flush(); _fanLog.Close(); } } catch { }
+            _fanLog = null;
+            _fanLogBytes = 0;
         }
 
         /// <summary>每控制周期调用一次的温度毛刺保护：低侧（EC 偶发读 0）+ 高侧（忽略异常高温开关）。</summary>
@@ -1554,27 +1589,11 @@ namespace MyEcFanCtrl
             return rpm;
         }
 
+        /// <summary>每控制周期调用一次的温度毛刺保护（1.8.2 抽成 TempSpikeGuard 纯逻辑类，可独立模拟测试）：
+        /// 单步 >25℃ 跳变二次确认、极低读数沿用上限、≥95℃ 当步接受（安全不延迟）、可信参考只由 ≥25℃ 的读数更新。</summary>
         private int SanitizeTemp(int temp, bool cpu)
         {
-            // 低侧：之前读到过可信温度（≥25℃），突然掉到低于 15℃ 视为单次毛刺，先沿用上次可信值，最多连续 2 次（1s）
-            int seen = cpu ? _seenCpu : _seenGpu;
-            if (temp < 15 && seen >= 25)
-            {
-                if (cpu) _lowCntCpu++; else _lowCntGpu++;
-                if ((cpu ? _lowCntCpu : _lowCntGpu) <= 2) return seen;
-            }
-            if (cpu) _lowCntCpu = 0; else _lowCntGpu = 0;
-
-            // 高侧：IgnoreAbnormalHigh 开启时，单次异常高温（>140 且比上次高 40+）先按上次有效值，最多 3 次
-            if (_cfg.IgnoreAbnormalHigh && temp > 140 && temp - (cpu ? _lastValidCpu : _lastValidGpu) > 40)
-            {
-                if (cpu) _ignCntCpu++; else _ignCntGpu++;
-                if ((cpu ? _ignCntCpu : _ignCntGpu) <= 3) return cpu ? _lastValidCpu : _lastValidGpu;
-                return temp;
-            }
-            if (cpu) { _lastValidCpu = temp; _ignCntCpu = 0; _seenCpu = temp; }
-            else { _lastValidGpu = temp; _ignCntGpu = 0; _seenGpu = temp; }
-            return temp;
+            return (cpu ? _cpuGuard : _gpuGuard).Filter(temp, _cfg.IgnoreAbnormalHigh);
         }
 
         // ============================================================ UI 刷新

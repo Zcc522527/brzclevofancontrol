@@ -2,7 +2,7 @@
 <!-- 仅测试用：与 app.manifest 唯一的差别是 asInvoker（当前会话无法提权启动新 exe）。
      交付版安装器一律使用 app.manifest（requireAdministrator）。 -->
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
-  <assemblyIdentity version="1.8.1.0" name="BrzClevoFanControl.Setup.app" />
+  <assemblyIdentity version="1.8.2.0" name="BrzClevoFanControl.Setup.app" />
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">

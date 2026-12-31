@@ -1,7 +1,7 @@
 ﻿<#
-  BrzClevoFanControl 1.8.1 安装器构建脚本（源码树版）
-  前置: 先跑 scripts\build.ps1 得到 build\release\BrzClevoFanControl.exe（1.8.1.0）
-  流程: 清空并重建 installer\payload（13 件）-> dotnet build 安装器 -> dist\BrzClevoFanControl_Setup_1.8.1.exe
+  BrzClevoFanControl 1.8.2 安装器构建脚本（源码树版）
+  前置: 先跑 scripts\build.ps1 得到 build\release\BrzClevoFanControl.exe（1.8.2.0）
+  流程: 清空并重建 installer\payload（13 件）-> dotnet build 安装器 -> dist\BrzClevoFanControl_Setup_1.8.2.exe
   原厂文件: src\ec\（驱动 7 件）与 installer\payload\EcWatchDog.exe、EcCurves.ini 随仓库提供，
             无需已安装目录；-InstallDir 仅用于可选地从本机已安装目录取用这些原厂文件。
   注意: 交付版安装器 manifest 为 requireAdministrator；-NoElevTest 只用于自动化测试（asInvoker，产物名带 _noelev），
@@ -109,7 +109,7 @@ if ($NoElevTest) {
 } else {
   $dist = Join-Path $repo "dist"
   New-Item -ItemType Directory -Force -Path $dist | Out-Null
-  $final = Join-Path $dist "BrzClevoFanControl_Setup_1.8.1.exe"
+  $final = Join-Path $dist "BrzClevoFanControl_Setup_1.8.2.exe"
   Copy-Item -Force $built $final
 }
 Write-Host ("完成: {0}  ({1:N0} B)  SHA256 {2}" -f $final, (Get-Item $built).Length, (Get-FileHash -Algorithm SHA256 $built).Hash.ToLower())

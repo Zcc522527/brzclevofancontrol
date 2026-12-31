@@ -1,5 +1,5 @@
 ﻿<#
-  BrzClevoFanControl 1.8.1 构建脚本（源码树版）
+  BrzClevoFanControl 1.8.2 构建脚本（源码树版）
   1) 解码 assets\logo\app.ico.b64 -> src\app.ico + installer\app.ico
   2) 校验 src\ec\ 下随仓库提供的 8 个原厂文件（若 -InstallDir 下存在源文件则先覆盖复制）
   3) dotnet build src\BrzClevoFanControl.csproj -c Release -o build\release

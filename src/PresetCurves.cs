@@ -27,6 +27,8 @@ namespace MyEcFanCtrl
         public const int MinDuty = 30;      // 写 EC 路径统一地板（防低温停转锯齿）
         public const int MaxDuty = 100;
         public const int HardMaxTemp = 90;  // ≥90℃ 硬编码 100%
+        public const int CritReleaseTemp = 87;  // 1.8.2 临界保持的释放阈值（90℃ 触发后 ≤87℃ 才退出，3℃ 迟滞）
+        public const int HighTemp = 85;     // 1.8.2 ≥85℃ 取消上升限速（FanSmoother 用）
         public const int MinTemp = 35;
         public const int MaxTemp = 100;
         public const int MinPower = 30;
