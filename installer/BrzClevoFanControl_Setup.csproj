@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>BrzClevoFanControl_Setup</AssemblyName>
+    <RootNamespace>BrzClevoFanControlSetup</RootNamespace>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <TargetFramework>net462</TargetFramework>
+    <PlatformTarget>x86</PlatformTarget>
+    <Platforms>x86</Platforms>
+    <LangVersion>11.0</LangVersion>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>CS0219;CS0169;CS0414</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.ServiceProcess" />
+  </ItemGroup>
+
+  <!-- 安装器自带图标（与主程序同一份新 logo，由 assemble_payload.sh 复制进来） -->
+  <ItemGroup>
+    <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
+  </ItemGroup>
+
+  <!-- 打包内容：全部来自 payload\（由 assemble_payload.sh 从 build\release + 备份/原厂目录 重新组装，杜绝打进旧版本） -->
+  <ItemGroup>
+    <EmbeddedResource Include="payload\BrzClevoFanControl.exe" LogicalName="payload.BrzClevoFanControl.exe" />
+    <EmbeddedResource Include="payload\BrzClevoFanControl.exe.config" LogicalName="payload.BrzClevoFanControl.exe.config" />
+    <EmbeddedResource Include="payload\EcWatchDog.exe" LogicalName="payload.EcWatchDog.exe" />
+    <EmbeddedResource Include="payload\EcCurves.ini" LogicalName="payload.EcCurves.ini" />
+    <EmbeddedResource Include="payload\AppSettings.ini" LogicalName="payload.AppSettings.ini" />
+    <EmbeddedResource Include="payload\说明.txt" LogicalName="payload.说明.txt" />
+    <EmbeddedResource Include="payload\drv\NTPortDrvSetup.exe" LogicalName="payload.drv.NTPortDrvSetup.exe" />
+    <EmbeddedResource Include="payload\drv\ZNTPORT.SYS" LogicalName="payload.drv.ZNTPORT.SYS" />
+    <EmbeddedResource Include="payload\drv\Ntport.dll" LogicalName="payload.drv.Ntport.dll" />
+    <EmbeddedResource Include="payload\drv\NTPORT2.REG" LogicalName="payload.drv.NTPORT2.REG" />
+    <EmbeddedResource Include="payload\drv\NTPORTVB6.REG" LogicalName="payload.drv.NTPORTVB6.REG" />
+    <EmbeddedResource Include="payload\drv\Install.cmd" LogicalName="payload.drv.Install.cmd" />
+    <EmbeddedResource Include="payload\drv\驱动说明.txt" LogicalName="payload.drv.驱动说明.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 内嵌即可，绝不复制到输出目录（产物只有一个 Setup exe） -->
+    <None Remove="payload\**" />
+  </ItemGroup>
+
+</Project>

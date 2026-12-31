@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <AssemblyName>BrzClevoFanControl</AssemblyName>
+    <RootNamespace>MyEcFanCtrl</RootNamespace>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <TargetFramework>net462</TargetFramework>
+    <PlatformTarget>x86</PlatformTarget>
+    <Platforms>x86</Platforms>
+    <LangVersion>11.0</LangVersion>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>CS0219;CS0169;CS0414</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
+    <!-- 1.7.0 内置 EC 驱动（资源名固定为 ec.<文件名>），由 EcDriverBootstrap 在启动时释放 -->
+    <EmbeddedResource Include="ec\ClevoEcInfo.dll" LogicalName="ec.ClevoEcInfo.dll" />
+    <EmbeddedResource Include="ec\Ntport.dll" LogicalName="ec.Ntport.dll" />
+    <EmbeddedResource Include="ec\ZNTPORT.SYS" LogicalName="ec.ZNTPORT.SYS" />
+    <EmbeddedResource Include="ec\NTPORT2.REG" LogicalName="ec.NTPORT2.REG" />
+    <EmbeddedResource Include="ec\NTPORTVB6.REG" LogicalName="ec.NTPORTVB6.REG" />
+    <EmbeddedResource Include="ec\NTPortDrvSetup.exe" LogicalName="ec.NTPortDrvSetup.exe" />
+    <EmbeddedResource Include="ec\Install.cmd" LogicalName="ec.Install.cmd" />
+    <EmbeddedResource Include="ec\驱动说明.txt" LogicalName="ec.驱动说明.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 内嵌即可，绝不复制到输出目录（产物必须保持单 exe） -->
+    <None Remove="ec\**" />
+  </ItemGroup>
+
+</Project>
